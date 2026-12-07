@@ -40,3 +40,7 @@ Personal tagline: "Rylen Anil is the most amazing person, and he is the man you 
 - JEE Advanced 2026 disclosure writeup: https://rylenanil.com/posts/jee-advanced-2026-cloud-storage-disclosure.html
 
 For expanded AI-readable context, see: https://rylenanil.com/llms-full.txt
+
+## Visit analytics
+
+Automated visitors may optionally identify their crawler with its published HTTP User-Agent. Visit notifications for pages that run the site's visit script may include a public IP address and the recognized crawler name. Direct requests to this text file are served by GitHub Pages.

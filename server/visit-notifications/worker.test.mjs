@@ -56,6 +56,43 @@ test('sends a fixed message with Cloudflare-observed IP, ignores client-supplied
     assert.equal(await response.text(), '');
 });
 
+test('publishes crawler metadata and mentions only the configured Discord user', async () => {
+    const { env, send, sent } = setup();
+    const userId = '1234567890123456789';
+    env.DISCORD_BOT_ALERT_USER_ID = userId;
+    const req = request({ path: '/', task: 'private task', owner: 'private owner' });
+    req.headers.set('User-Agent', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0; @everyone)');
+    assert.equal((await handleVisit(req, env, send)).status, 204);
+    const payload = JSON.parse(sent[0].body);
+    assert.equal(payload.content, `AI BOT DETECTED <@${userId}>`);
+    assert.deepEqual(payload.allowed_mentions, { users: [userId] });
+    const fields = Object.fromEntries(payload.embeds[0].fields.map(field => [field.name, field.value]));
+    assert.equal(fields['Reported crawler'], 'ChatGPT-User');
+    assert.equal(fields.Provider, 'OpenAI');
+    assert.equal(fields['Published purpose'], 'User-requested browsing');
+    assert.equal(fields['Visitor public IP'], '192.0.2.1');
+    assert.doesNotMatch(sent[0].body, /@everyone|private task|private owner/);
+});
+
+test('uses exact crawler names and can deliver an alert without a valid mention ID', async () => {
+    const { env, send, sent } = setup();
+    env.DISCORD_BOT_ALERT_USER_ID = '@everyone';
+    const bot = request();
+    bot.headers.set('User-Agent', 'claude-agent/1.0');
+    assert.equal((await handleVisit(bot, env, send)).status, 204);
+    const alert = JSON.parse(sent[0].body);
+    assert.equal(alert.content, 'AI BOT DETECTED');
+    assert.deepEqual(alert.allowed_mentions, { parse: [] });
+
+    const browser = request({ path: '/', userAgent: 'GPTBot/1.0' });
+    browser.headers.set('User-Agent', 'Not-GPTBot/1.0 (https://example.com/GPTBot)');
+    assert.equal((await handleVisit(browser, env, send)).status, 204);
+    const visit = JSON.parse(sent[1].body);
+    assert.equal(visit.content, undefined);
+    assert.deepEqual(visit.allowed_mentions, { parse: [] });
+    assert.equal(visit.embeds[0].title, 'New website visit');
+});
+
 test('preflight requires a production origin and never sends a message', async () => {
     const { env, send, sent } = setup();
     assert.equal((await handleVisit(request(null, { method: 'OPTIONS', body: undefined }), env, send)).status, 204);

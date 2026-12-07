@@ -10,6 +10,17 @@ const pages = new Map([
     ['/posts/cdac-esushrut-session-token.html', 'Hacking 4,000 Hospitals'],
 ]);
 const maxBodyBytes = 512;
+const aiCrawlers = new Map([
+    ['gptbot', ['GPTBot', 'OpenAI', 'Model development']],
+    ['oai-searchbot', ['OAI-SearchBot', 'OpenAI', 'Search indexing']],
+    ['chatgpt-user', ['ChatGPT-User', 'OpenAI', 'User-requested browsing']],
+    ['claudebot', ['ClaudeBot', 'Anthropic', 'Model development']],
+    ['claude-searchbot', ['Claude-SearchBot', 'Anthropic', 'Search indexing']],
+    ['claude-user', ['Claude-User', 'Anthropic', 'User-requested browsing']],
+    ['claude-agent', ['Claude-Agent', 'Anthropic', 'User-requested browsing']],
+    ['perplexitybot', ['PerplexityBot', 'Perplexity', 'Search indexing']],
+    ['perplexity-user', ['Perplexity-User', 'Perplexity', 'User-requested browsing']],
+]);
 
 // Each IP gets one private Durable Object. A single SQL statement makes increments
 // atomic, including concurrent visits reaching different Cloudflare locations.
@@ -37,6 +48,15 @@ function approximateLocation(cf = {}) {
     }
     return [...new Set([cf.city, cf.region, country].filter(value => typeof value === 'string' && value.trim()))]
         .join(', ').slice(0, 250) || 'Unavailable';
+}
+
+function identifyCrawler(userAgent) {
+    const products = (userAgent || '').matchAll(/(?:^|[\s;(])([a-z][a-z0-9-]*)(?=[/\s;)]|$)/gi);
+    for (const [, product] of products) {
+        const crawler = aiCrawlers.get(product.toLowerCase());
+        if (crawler) return crawler;
+    }
+    return [];
 }
 
 async function readBody(request) {
@@ -119,19 +139,29 @@ export async function handleVisit(request, env, send = fetch) {
         if (!Number.isSafeInteger(count) || count < 1) throw new Error('Invalid counter');
 
         stage = 'Discord delivery';
+        const [crawlerName, provider, purpose] = identifyCrawler(request.headers.get('User-Agent'));
+        const mentionId = env.DISCORD_BOT_ALERT_USER_ID;
+        const ping = crawlerName && /^\d{17,20}$/.test(mentionId || '');
+        const crawlerFields = crawlerName ? [
+            { name: 'Reported crawler', value: crawlerName, inline: true },
+            { name: 'Provider', value: provider, inline: true },
+            { name: 'Published purpose', value: purpose, inline: true },
+        ] : [];
         const response = await send(webhook.toString(), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             redirect: 'manual',
             signal: AbortSignal.timeout(5000),
             body: JSON.stringify({
-                allowed_mentions: { parse: [] },
+                content: crawlerName ? `AI BOT DETECTED${ping ? ` <@${mentionId}>` : ''}` : undefined,
+                allowed_mentions: ping ? { users: [mentionId] } : { parse: [] },
                 embeds: [{
-                    title: 'New website visit',
+                    title: crawlerName ? 'AI crawler visit' : 'New website visit',
                     description: pages.get(body.path),
                     url: `https://rylenanil.com${body.path}`,
                     fields: [
                         { name: 'Page URL', value: `https://rylenanil.com${body.path}` },
+                        ...crawlerFields,
                         { name: 'Visitor public IP', value: ip, inline: true },
                         { name: 'Approximate IP location', value: approximateLocation(request.cf), inline: true },
                         { name: 'Previous recorded visits from this IP', value: String(count - 1), inline: true },
